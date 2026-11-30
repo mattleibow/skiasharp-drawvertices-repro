@@ -141,3 +141,30 @@ This is the issue's stopwatch workload, not BenchmarkDotNet or a statistical pro
 that a particular compiler flag caused a regression. A causal retpoline comparison
 would additionally require otherwise-identical native builds, security review of
 any proposed mitigation change, and rerunning on native x64 hardware.
+
+## First verified matrix
+
+[This successful run](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46487029398)
+completed all eight environments: 288 process measurements covering six packages,
+two modes, and three repetitions. The **comparison-report** artifact and job
+summaries contain the full results; measurement artifacts include raw JSON and PNGs.
+
+The Linux x64 rendering slowdown starts between 3.119.1 and 3.119.2 and remains
+in both current 4.x channels. Ratios below compare mean rendered frame times
+to 3.116.1 **within each column**, not across the two CPUs:
+
+| Package | Linux x64, AMD EPYC 9V74 | Docker Linux x64, Intel Xeon 6975P-C |
+|---|---:|---:|
+| 3.116.1 | 1.000x | 1.000x |
+| 3.119.1 | 1.001x | 0.936x |
+| 3.119.2 | 1.633x | 2.462x |
+| 3.119.4 | 1.630x | 2.507x |
+| 4.158.0 (latest stable in this run) | 1.650x | 2.486x |
+| 4.159.0-preview.1.26563.22 (latest preview in this run) | 1.658x | 2.478x |
+
+The 3.x empty-clip timings stayed essentially unchanged across that boundary.
+Linux ARM64 and the current 4.x macOS/Windows results did not show the same large
+rendering regression. Hosted macOS timings were noisy; inspect the reported
+standard deviations before drawing conclusions about smaller differences.
+These results reproduce the symptom and narrow the version boundary, but do not
+establish a causal fix.
