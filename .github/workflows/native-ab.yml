@@ -2,9 +2,15 @@ name: Experimental retpoline A-B
 
 on:
   workflow_dispatch:
+    inputs:
+      native_run_id:
+        description: Optional existing run containing a completed native pair (skip rebuilding)
+        default: ""
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -12,6 +18,7 @@ env:
 
 jobs:
   build:
+    if: inputs.native_run_id == ''
     name: Build matched Linux x64 natives (experiment only)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -39,7 +46,7 @@ jobs:
             -v "$PWD/release-source:/work" \
             -v "$PWD/native/build-ab.sh:/build-ab.sh:ro" \
             retpoline-experiment bash /build-ab.sh
-          cp build-image.json release-source/experiment/
+          sudo cp build-image.json release-source/experiment/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -51,6 +58,7 @@ jobs:
   compare:
     name: Compare both natives on one Linux x64 CPU
     needs: build
+    if: ${{ always() && (needs.build.result == 'success' || inputs.native_run_id != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -66,6 +74,8 @@ jobs:
         with:
           name: experimental-native-pair-DO-NOT-DEPLOY
           path: artifacts/natives
+          run-id: ${{ inputs.native_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - run: python native_ab.py --native artifacts/natives --output artifacts/native-ab
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

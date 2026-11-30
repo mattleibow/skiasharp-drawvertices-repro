@@ -165,6 +165,10 @@ timed frames per variant/mode.
 experiment only, not for deployment or distribution as a fix.** Native artifacts
 expire after seven days. No package is published.
 
+To repeat measurements without rebuilding, enter the build's Actions run ID in
+the optional `native_run_id` workflow input. The original native artifact must
+still be available; the comparison retains its source revisions and binary hashes.
+
 After downloading the native artifact on Linux x64, rerun with:
 
 ```sh
