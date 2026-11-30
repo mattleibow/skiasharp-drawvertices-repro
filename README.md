@@ -16,7 +16,7 @@ If either current 4.x channel is unavailable, the run fails rather than silently
 3.116.1 is the reported fast baseline. The 3.119.1/3.119.2 comparison helps distinguish
 the Skia milestone change from the Linux `-mretpoline` change in
 [mono/SkiaSharp#3502](https://github.com/mono/SkiaSharp/pull/3502).
-That is a hypothesis to investigate, not an established explanation.
+That version boundary motivated the controlled native A/B experiment below.
 
 Each package version gets a fresh build directory and matching Linux native package.
 All versions run on the **same .NET 10 runtime** on a given machine, including the
@@ -138,10 +138,10 @@ CPU details, .NET architecture, SIMD features, and exact package versions are sa
 PNG output and raw-pixel SHA-256 hashes help inspect rendering changes, but
 different Skia versions are not assumed to produce bit-identical pixels.
 
-This is the issue's stopwatch workload, not BenchmarkDotNet or a statistical proof
-that a particular compiler flag caused a regression. A causal retpoline comparison
-would additionally require otherwise-identical native builds, security review of
-any proposed mitigation change, and rerunning on native x64 hardware.
+This is the issue's stopwatch workload, not BenchmarkDotNet. Package-version
+comparisons alone cannot establish that a compiler flag caused the regression.
+The controlled experiment below supplies the matched-native-build comparison;
+any proposed shipping mitigation change still requires security review.
 
 ## Experimental retpoline A/B
 
@@ -179,6 +179,55 @@ Only the matched source pair isolates the flag: published packages can differ
 from local rebuilds in additional inputs. A large repeatable improvement in that
 pair implicates retpoline for this workload; unchanged timings would require
 further investigation. This experiment does not decide the shipping security policy.
+
+### Controlled result
+
+[The first successful comparison](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46499077181)
+ran on an Intel Xeon Platinum 8370C. Each row represents five independent
+processes, each with 20 warmup frames and 200 measured frames:
+
+| Render variant | Mean ms/frame | Process-average StdDev |
+|---|---:|---:|
+| Published 3.116.1 | 27.295 | 0.155 |
+| Published 4.158.0 | 59.800 | 0.146 |
+| Rebuilt 4.158.0, retpoline on | 59.801 | 0.100 |
+| Rebuilt 4.158.0, retpoline off | 27.235 | 0.253 |
+
+Removing only `-mretpoline` made this workload **2.196x faster**, reducing frame
+time by **54.46%** and restoring the older package's performance. Empty-clip
+timings barely changed between the matched builds (1.281 versus 1.267 ms).
+All four variants produced identical pixel hashes across their render samples.
+
+The retpoline-on rebuild was also **byte-for-byte identical to the native library
+loaded from the published 4.158.0 package** (SHA-256
+`aca98b1c003fff32abf684af2092e00dc50c48a7a7307f42e07e5ca15534ad2f`).
+The off build's SHA-256 was
+`64c1adf445add5266cc654c838cb8402fbecf9e1352ff5abd5d7c9a5badc51ac`.
+The generated GN argument files differed only by `"-mretpoline"`.
+
+This isolates retpoline as the cause of the rendering slowdown for this workload
+on this CPU, not a general statement about all Skia workloads.
+[A second successful run on AMD EPYC 9V74](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46499954004)
+confirmed the same effect using the same two binary artifacts:
+
+| Render variant | Mean ms/frame | Process-average StdDev |
+|---|---:|---:|
+| Published 3.116.1 | 27.412 | 0.650 |
+| Published 4.158.0 | 44.824 | 0.699 |
+| Rebuilt 4.158.0, retpoline on | 44.548 | 0.813 |
+| Rebuilt 4.158.0, retpoline off | 27.922 | 1.784 |
+
+The matched pair was **1.595x faster without retpoline** on AMD, again with
+identical pixels and little empty-clip change (0.718 versus 0.701 ms).
+The magnitude therefore depends on the CPU, while both tested CPUs show the
+same causal effect.
+
+This does **not**
+establish that removing a security mitigation is an acceptable production fix.
+Source-build provenance and the one-line diagnostic patch are in
+[the native build artifacts](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46495540622);
+both libraries were built successfully, although that run subsequently failed
+copying Docker-image metadata. The comparison reused its completed binary pair.
 
 ## First verified matrix
 
