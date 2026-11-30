@@ -44,9 +44,9 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
-def checked(command, log):
+def checked(command, log, env=None):
     print("+ " + " ".join(str(c) for c in command), flush=True)
-    result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    result = subprocess.run(command, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a", encoding="utf-8") as stream:
         stream.write(result.stdout)
@@ -70,6 +70,7 @@ def summary(data):
     rows = [f"## {data['label']}", "",
             f"CPU: {data['cpu']}; RID: `{data['runtimeIdentifier']}`; framework: `{data['framework']}`.",
             f"{data['repeats']} processes/version/mode, {data['frames']} timed frames and {data['warmup']} warmup frames/process.",
+            f"Native library preload: `{data.get('nativePreload') or 'none'}`.",
             "", "| Mode | Package | Runs | Mean ms/frame | StdDev | Min | Max | Ratio to 3.116.1 |",
             "|---|---|---:|---:|---:|---:|---:|---:|"]
     for mode in data["modes"]:
@@ -121,6 +122,10 @@ def run(args):
         raise ValueError("Use an x64 or arm64 .NET host; --expected-arch can specify the intended architecture.")
     system = {"Linux": "linux", "Darwin": "osx", "Windows": "win"}[platform.system()]
     rid = f"{system}-{arch}"
+    run_env = os.environ.copy()
+    if system == "linux":
+        # 3.119.1's ARM64 binary imports UUID symbols without loading libuuid.
+        run_env["LD_PRELOAD"] = " ".join(filter(None, ["libuuid.so.1", run_env.get("LD_PRELOAD")]))
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     write_json(output / "versions.json", versions)
@@ -129,6 +134,7 @@ def run(args):
     data = {
         "schemaVersion": 1, "label": args.label or rid, "runtimeIdentifier": rid,
         "cpu": cpu_description(), "platform": platform.platform(), "architecture": arch,
+        "nativePreload": run_env.get("LD_PRELOAD"),
         "framework": args.framework, "versions": versions, "frames": args.frames,
         "warmup": args.warmup, "repeats": args.repeats, "modes": modes,
         "timestampUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -163,7 +169,7 @@ def run(args):
                                "--output", str(result_path)]
                     if mode == "empty-clip":
                         command.append("--empty-clip")
-                    print(checked(command, output / "logs" / "runs.txt").strip(), flush=True)
+                    print(checked(command, output / "logs" / "runs.txt", env=run_env).strip(), flush=True)
                     result = json.loads(result_path.read_text(encoding="utf-8"))
                     if (result["packageVersion"] != version or result["processArchitecture"] != arch
                             or result["triangles"] != 130050 or result["mode"] != mode
