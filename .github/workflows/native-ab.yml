@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       native_run_id:
-        description: Existing native-pair run ID, or x64-pr to validate the PR source
+        description: Existing native-pair run ID, x64-pr for validation, or x64-ab for the PR performance pair
         default: ""
         type: string
 
@@ -58,7 +58,7 @@ jobs:
   compare:
     name: Compare both natives on one Linux ARM64 CPU
     needs: build
-    if: ${{ always() && inputs.native_run_id != 'x64-pr' && (needs.build.result == 'success' || inputs.native_run_id != '') }}
+    if: ${{ always() && inputs.native_run_id != 'x64-pr' && inputs.native_run_id != 'x64-ab' && (needs.build.result == 'success' || inputs.native_run_id != '') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -164,5 +164,69 @@ jobs:
             pr-source/experiment/pr-validation
             ${{ runner.temp }}/pr-build-image.json
             ${{ runner.temp }}/skiasharp-test-logs
+          retention-days: 14
+          if-no-files-found: warn
+
+  benchmark-x64:
+    if: inputs.native_run_id == 'x64-ab'
+    name: Compare matched Linux x64 PR source builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check out the exact PR revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: mono/SkiaSharp
+          ref: d02f84b76a034900933878e98c7640ba63a49fb6
+          path: pr-source
+          persist-credentials: false
+      - name: Initialize the pinned Skia submodule
+        working-directory: pr-source
+        run: git submodule update --init --depth 1 externals/skia
+      - name: Build the official Linux x64 cross-build image
+        run: >-
+          docker build --platform linux/amd64 --build-arg BUILD_ARCH=x64
+          -t pr-ab
+          pr-source/scripts/infra/native/linux/docker/glibc
+      - name: Build both variants from the same source and toolchain
+        run: |
+          docker run --rm \
+            -v "$PWD/pr-source:/work" \
+            -v "$PWD/native/build-pr-x64-ab.sh:/build-pr-x64-ab.sh:ro" \
+            pr-ab bash /build-pr-x64-ab.sh
+          docker image inspect pr-ab > "$RUNNER_TEMP/pr-ab-image.json"
+      - name: Check the required SDK
+        id: sdk
+        working-directory: pr-source
+        run: |
+          if dotnet --version; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        if: steps.sdk.outputs.ready == 'false'
+        with:
+          dotnet-version: "10.0.404"
+      - name: Build the repro with the PR's managed bindings
+        run: >-
+          dotnet publish src/Repro.Source.csproj -c Release --runtime linux-x64
+          --self-contained false --output "$RUNNER_TEMP/pr-ab-app"
+          -p:SkiaSharpSource="$PWD/pr-source"
+          -p:TargetFramework=net10.0 -p:TargetFrameworks=net10.0
+      - name: Measure both native variants on this CPU
+        run: >-
+          python3 native_x64_pr_ab.py --native pr-source/experiment/pr-ab
+          --app "$RUNNER_TEMP/pr-ab-app/Repro.Source.dll"
+          --output artifacts/pr-x64-ab
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pr-linux-x64-ab
+          path: |
+            pr-source/experiment/pr-ab
+            artifacts/pr-x64-ab
+            ${{ runner.temp }}/pr-ab-image.json
           retention-days: 14
           if-no-files-found: warn
