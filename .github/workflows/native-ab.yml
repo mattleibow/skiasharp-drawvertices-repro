@@ -1,4 +1,4 @@
-name: Experimental retpoline A-B
+name: Experimental ARM64 SLS A-B
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ env:
 jobs:
   build:
     if: inputs.native_run_id == ''
-    name: Build matched Linux x64 natives (experiment only)
+    name: Cross-build matched Linux ARM64 natives (experiment only)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -34,32 +34,32 @@ jobs:
       - name: Initialize only the pinned Skia submodule
         working-directory: release-source
         run: git submodule update --init --depth 1 externals/skia
-      - name: Build the release's official Linux x64 build image
+      - name: Build the release's official Linux ARM64 cross-build image
         run: >-
-          docker build --platform linux/amd64 --build-arg BUILD_ARCH=x64
-          -t retpoline-experiment
+          docker build --platform linux/amd64 --build-arg BUILD_ARCH=arm64
+          -t sls-experiment
           release-source/scripts/infra/native/linux/docker/glibc
       - name: Build both variants from the same source and toolchain
         run: |
-          docker image inspect retpoline-experiment > build-image.json
+          docker image inspect sls-experiment > build-image.json
           docker run --rm \
             -v "$PWD/release-source:/work" \
             -v "$PWD/native/build-ab.sh:/build-ab.sh:ro" \
-            retpoline-experiment bash /build-ab.sh
+            sls-experiment bash /build-ab.sh
           sudo cp build-image.json release-source/experiment/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: experimental-native-pair-DO-NOT-DEPLOY
+          name: experimental-arm64-sls-pair-DO-NOT-DEPLOY
           path: release-source/experiment
           retention-days: 7
           if-no-files-found: error
 
   compare:
-    name: Compare both natives on one Linux x64 CPU
+    name: Compare both natives on one Linux ARM64 CPU
     needs: build
     if: ${{ always() && (needs.build.result == 'success' || inputs.native_run_id != '') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -72,15 +72,15 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libfontconfig1 libuuid1 libfreetype6
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: experimental-native-pair-DO-NOT-DEPLOY
+          name: experimental-arm64-sls-pair-DO-NOT-DEPLOY
           path: artifacts/natives
           run-id: ${{ inputs.native_run_id || github.run_id }}
           github-token: ${{ github.token }}
-      - run: python native_ab.py --native artifacts/natives --output artifacts/native-ab
+      - run: python native_ab.py --native artifacts/natives --output artifacts/native-ab --repeats 8 --frames 200
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: retpoline-ab-results
+          name: arm64-sls-ab-results
           path: artifacts/native-ab
           if-no-files-found: error
           retention-days: 30
