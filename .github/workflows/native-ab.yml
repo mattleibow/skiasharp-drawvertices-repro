@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       native_run_id:
-        description: Optional existing run containing a completed native pair (skip rebuilding)
+        description: Existing native-pair run ID, or x64-pr to validate the PR source
         default: ""
         type: string
 
@@ -58,7 +58,7 @@ jobs:
   compare:
     name: Compare both natives on one Linux ARM64 CPU
     needs: build
-    if: ${{ always() && (needs.build.result == 'success' || inputs.native_run_id != '') }}
+    if: ${{ always() && inputs.native_run_id != 'x64-pr' && (needs.build.result == 'success' || inputs.native_run_id != '') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -84,3 +84,85 @@ jobs:
           path: artifacts/native-ab
           if-no-files-found: error
           retention-days: 30
+
+  validate-x64:
+    if: inputs.native_run_id == 'x64-pr'
+    name: Build and test the Linux x64 PR source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check out the exact PR revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: mono/SkiaSharp
+          ref: d02f84b76a034900933878e98c7640ba63a49fb6
+          path: pr-source
+          persist-credentials: false
+      - name: Initialize the pinned Skia submodule
+        working-directory: pr-source
+        run: git submodule update --init --depth 1 externals/skia
+      - name: Build the official Linux x64 cross-build image
+        run: >-
+          docker build --platform linux/amd64 --build-arg BUILD_ARCH=x64
+          -t pr-validation
+          pr-source/scripts/infra/native/linux/docker/glibc
+      - name: Build both native libraries and inspect the Skia ELF
+        run: |
+          docker run --rm \
+            -v "$PWD/pr-source:/work" \
+            -v "$PWD/native/validate-pr-x64.sh:/validate-pr-x64.sh:ro" \
+            pr-validation bash /validate-pr-x64.sh
+          docker image inspect pr-validation > "$RUNNER_TEMP/pr-build-image.json"
+      - name: Check the required SDK
+        id: sdk
+        working-directory: pr-source
+        run: |
+          if dotnet --version; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        if: steps.sdk.outputs.ready == 'false'
+        with:
+          dotnet-version: "10.0.404"
+      - name: Ensure the documented Linux test prerequisites exist
+        shell: bash
+        run: |
+          packages=(ttf-ancient-fonts ninja-build libgtk-4-1 xvfb xauth mesa-utils libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers vulkan-tools libfontconfig1 libuuid1 libfreetype6)
+          missing=()
+          for package in "${packages[@]}"; do
+            if [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" != "install ok installed" ]; then
+              missing+=("$package")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
+          fi
+      - name: Run the unfiltered console solution with software GPUs
+        working-directory: pr-source
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: softpipe
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/skiasharp-test-logs"
+          test -f "$VK_DRIVER_FILES"
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            dotnet test tests/SkiaSharp.Tests.Console.slnx \
+            -p:TargetFramework=net10.0 -p:TargetFrameworks=net10.0 \
+            2>&1 | tee "$RUNNER_TEMP/skiasharp-test-logs/test.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pr-linux-x64-validation
+          path: |
+            pr-source/experiment/pr-validation
+            ${{ runner.temp }}/pr-build-image.json
+            ${{ runner.temp }}/skiasharp-test-logs
+          retention-days: 14
+          if-no-files-found: warn
