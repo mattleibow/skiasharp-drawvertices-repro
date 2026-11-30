@@ -10,6 +10,7 @@ using SkiaSharp;
 int frames = 100, warmup = 10;
 string output = "artifacts/run.json";
 string? expectedArch = null;
+string? nativeLibrary = null;
 bool emptyClip = false;
 for (int i = 0; i < args.Length; i++)
 {
@@ -26,6 +27,7 @@ for (int i = 0; i < args.Length; i++)
         case "--warmup": warmup = int.Parse(NextValue()); break;
         case "--output": output = NextValue(); break;
         case "--expected-arch": expectedArch = NextValue(); break;
+        case "--native-library": nativeLibrary = Path.GetFullPath(NextValue()); break;
         case "--empty-clip": emptyClip = true; break;
         default: throw new ArgumentException($"Unknown argument: {args[i]}");
     }
@@ -35,6 +37,14 @@ if (frames <= 0 || warmup < 0)
 string processArch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 if (expectedArch is not null && processArch != expectedArch)
     throw new InvalidOperationException($"Expected {expectedArch}, but .NET is running as {processArch}.");
+if (nativeLibrary is not null)
+{
+    if (!OperatingSystem.IsLinux())
+        throw new PlatformNotSupportedException("The native-library experiment requires Linux.");
+    IntPtr nativeHandle = NativeLibrary.Load(nativeLibrary);
+    NativeLibrary.SetDllImportResolver(typeof(SKCanvas).Assembly,
+        (name, assembly, searchPath) => name == "libSkiaSharp" ? nativeHandle : IntPtr.Zero);
+}
 
 // Original scene and Frame body: https://github.com/mono/SkiaSharp/issues/5895 (@megedsh).
 const int W = 1280, H = 720, Grid = 256;
@@ -94,6 +104,21 @@ Stopwatch sw = Stopwatch.StartNew();
 for (int i = 0; i < frames; i++) Frame();
 sw.Stop();
 
+string? loadedNativeLibrary = null;
+string? nativeLibrarySha256 = null;
+if (OperatingSystem.IsLinux())
+{
+    loadedNativeLibrary = File.ReadLines("/proc/self/maps")
+        .Where(line => line.Contains("/libSkiaSharp.so", StringComparison.Ordinal))
+        .Select(line => line[line.IndexOf('/')..])
+        .Distinct()
+        .Single();
+    if (nativeLibrary is not null && loadedNativeLibrary != nativeLibrary)
+        throw new InvalidOperationException($"Expected {nativeLibrary}, but loaded {loadedNativeLibrary}.");
+    using FileStream nativeStream = File.OpenRead(loadedNativeLibrary);
+    nativeLibrarySha256 = Convert.ToHexString(SHA256.HashData(nativeStream)).ToLowerInvariant();
+}
+
 string packageVersion = Assembly.GetExecutingAssembly()
     .GetCustomAttributes<AssemblyMetadataAttribute>()
     .Single(a => a.Key == "SkiaSharpPackageVersion").Value!;
@@ -117,6 +142,8 @@ var result = new
     osArchitecture = RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
     osDescription = RuntimeInformation.OSDescription,
     frameworkDescription = RuntimeInformation.FrameworkDescription,
+    loadedNativeLibrary,
+    nativeLibrarySha256,
     assemblyVersion = typeof(SKCanvas).Assembly.GetName().Version!.ToString(),
     simd = new { sse2 = Sse2.IsSupported, sse41 = Sse41.IsSupported, avx = Avx.IsSupported,
         avx2 = Avx2.IsSupported, advSimd = AdvSimd.IsSupported },

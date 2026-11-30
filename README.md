@@ -3,7 +3,8 @@
 Small standalone reproduction of [mono/SkiaSharp#5895](https://github.com/mono/SkiaSharp/issues/5895),
 based on the terrain scene supplied by [@megedsh](https://github.com/megedsh).
 It draws 130,050 per-vertex-colored triangles into a 1280x720 CPU bitmap.
-This repository measures the issue; it does not disable security mitigations or claim a root cause.
+The default comparison uses unmodified published packages. A separate, manual-only
+experiment builds a matched native pair to test the retpoline hypothesis.
 
 ## What gets compared
 
@@ -141,6 +142,39 @@ This is the issue's stopwatch workload, not BenchmarkDotNet or a statistical pro
 that a particular compiler flag caused a regression. A causal retpoline comparison
 would additionally require otherwise-identical native builds, security review of
 any proposed mitigation change, and rerunning on native x64 hardware.
+
+## Experimental retpoline A/B
+
+Run **Actions > Experimental retpoline A-B > Run workflow** to build the pinned
+4.158.0 source twice in the release's official Linux x64 build container.
+The second build removes only `-mretpoline`; neither the production repository nor
+its shipping configuration is changed. Both variants use the same source,
+dependencies, compiler, and build image. GN arguments, compiler commands, symbol
+tables, source revisions, binary hashes, and the exact experimental patch are saved.
+The build checks that retpoline flags and thunks exist only in the enabled variant.
+
+The comparison job runs published 3.116.1 and 4.158.0 as context, then both custom
+natives, interleaved on one native Linux x64 runner. Custom-native projects **omit
+SkiaSharp.NativeAssets.Linux** and explicitly load the selected `.so`. The harness
+checks the actual mapped library path and its SHA-256, and requires identical
+rendered pixel hashes between the matched native builds. It measures both render
+and empty-clip modes, with five independent processes, 20 warmup frames, and 200
+timed frames per variant/mode.
+
+**The retpoline-off binary omits a security mitigation. It is for this controlled
+experiment only, not for deployment or distribution as a fix.** Native artifacts
+expire after seven days. No package is published.
+
+After downloading the native artifact on Linux x64, rerun with:
+
+```sh
+python native_ab.py --native artifacts/natives --output artifacts/native-ab
+```
+
+Only the matched source pair isolates the flag: published packages can differ
+from local rebuilds in additional inputs. A large repeatable improvement in that
+pair implicates retpoline for this workload; unchanged timings would require
+further investigation. This experiment does not decide the shipping security policy.
 
 ## First verified matrix
 

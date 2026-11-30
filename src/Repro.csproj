@@ -9,6 +9,6 @@
   <ItemGroup>
     <AssemblyMetadata Include="SkiaSharpPackageVersion" Value="$(SkiaVersion)" />
     <PackageReference Include="SkiaSharp" Version="$(SkiaVersion)" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" Condition="'$(UseLinuxNativePackage)' != 'false'" />
   </ItemGroup>
 </Project>
