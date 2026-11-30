@@ -1,0 +1,138 @@
+name: Compare DrawVertices
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Independent processes per version and mode
+        default: "3"
+        type: string
+      frames:
+        description: Timed frames per process
+        default: "100"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  REPEATS: ${{ inputs.repeats || '3' }}
+  FRAMES: ${{ inputs.frames || '100' }}
+
+jobs:
+  versions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python benchmark.py resolve --output artifacts/versions.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-versions
+          path: artifacts/versions.json
+          if-no-files-found: error
+
+  native:
+    needs: versions
+    name: ${{ matrix.label }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: linux-x64, runner: ubuntu-24.04, arch: x64 }
+          - { label: linux-arm64, runner: ubuntu-24.04-arm, arch: arm64 }
+          - { label: windows-x64, runner: windows-2025, arch: x64 }
+          - { label: windows-arm64, runner: windows-11-arm, arch: arm64 }
+          - { label: macos-x64, runner: macos-15-intel, arch: x64 }
+          - { label: macos-arm64, runner: macos-15, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-versions
+          path: artifacts
+      - name: Compare versions on this runner
+        shell: pwsh
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          RESULT_LABEL: ${{ matrix.label }}
+        run: >-
+          python benchmark.py run --versions-file artifacts/versions.json
+          --expected-arch $env:EXPECTED_ARCH --label $env:RESULT_LABEL
+          --repeats $env:REPEATS --frames $env:FRAMES
+          --output artifacts/results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: measurements-${{ matrix.label }}
+          path: artifacts/results
+          retention-days: 30
+
+  docker:
+    needs: versions
+    name: docker-${{ matrix.arch }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-versions
+          path: artifacts
+      - run: docker build -t drawvertices-repro .
+      - name: Compare versions inside a native-architecture container
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: >-
+          docker run --rm -v "$PWD/artifacts:/results" drawvertices-repro
+          --versions-file /results/versions.json --output /results/measurements
+          --expected-arch "$EXPECTED_ARCH" --label "docker-linux-$EXPECTED_ARCH"
+          --repeats "$REPEATS" --frames "$FRAMES"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: measurements-docker-linux-${{ matrix.arch }}
+          path: artifacts/measurements
+          retention-days: 30
+
+  report:
+    needs: [native, docker]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: measurements-*
+          path: artifacts
+      - run: python benchmark.py summarize --input artifacts --output artifacts/report.md --expected-results 8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: comparison-report
+          path: artifacts/report.md
+          if-no-files-found: error

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <SkiaVersion Condition="'$(SkiaVersion)' == ''">3.116.1</SkiaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="SkiaSharpPackageVersion" Value="$(SkiaVersion)" />
+    <PackageReference Include="SkiaSharp" Version="$(SkiaVersion)" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" />
+  </ItemGroup>
+</Project>
