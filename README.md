@@ -237,6 +237,26 @@ Source-build provenance and the one-line diagnostic patch are in
 both libraries were built successfully, although that run subsequently failed
 copying Docker-image metadata. The comparison reused its completed binary pair.
 
+### Keeping retpoline: vertex colors only
+
+[This follow-up run](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46502069765)
+used an Intel Xeon 6975P-C, five processes per variant, 20 warmup frames and 200
+measured frames. These are within-run comparisons, not comparisons with the
+different Intel and AMD CPUs above.
+
+| Render variant | Mean ms/frame | Process-average StdDev |
+|---|---:|---:|
+| Rebuilt 4.158.0, retpoline on, original Modulate | 52.450 | 0.256 |
+| Same mitigated binary, vertex colors only (Dst) | 46.197 | 0.323 |
+| Rebuilt 4.158.0, retpoline off, original Modulate (diagnostic) | 20.339 | 0.903 |
+
+Selecting the vertex colors directly reduced frame time by **11.92%**, retaining
+the security mitigation and producing identical pixels in this repro. It does
+**not** eliminate the regression. A general native fix remains unimplemented:
+candidate approaches are fusing adjacent raster stages or directly calling
+known stage combinations, reducing indirect dispatch without disabling its
+mitigation. Neither candidate has yet been benchmarked or validated.
+
 ## First verified matrix
 
 [This successful run](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46487029398)
