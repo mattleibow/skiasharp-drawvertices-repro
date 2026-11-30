@@ -37,14 +37,16 @@ Two modes run by default:
 ## Run locally
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0),
-Python 3.10+, and `libfontconfig.so.1` and `libuuid.so.1` on Linux
-(`sudo apt-get install libfontconfig1 libuuid1` on Ubuntu). No Python packages are needed.
+Python 3.10+, and fontconfig, UUID, and FreeType libraries on Linux
+(`sudo apt-get install libfontconfig1 libuuid1 libfreetype6` on Ubuntu).
+No Python packages are needed.
 
-The published 3.119.1 Linux ARM64 binary has an unresolved `uuid_generate_random`
-dependency. The harness explicitly preloads the system `libuuid.so.1` for **every
-Linux package version**, keeping the environment consistent without patching any
-SkiaSharp binaries. This setting is recorded in JSON and summaries. Direct
-`dotnet run` comparisons using that package also need `LD_PRELOAD=libuuid.so.1`.
+The published 3.119.1 Linux ARM64 binary leaves `uuid_generate_random` and
+`FT_Get_BDF_Property` unresolved. The harness explicitly preloads the system
+`libuuid.so.1` and `libfreetype.so.6` for **every Linux package version**, keeping
+the environment consistent without patching any SkiaSharp binaries. This setting
+is recorded in JSON and summaries. Direct `dotnet run` comparisons using that
+package also need `LD_PRELOAD="libuuid.so.1 libfreetype.so.6"`.
 
 ```sh
 python benchmark.py run

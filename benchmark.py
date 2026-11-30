@@ -124,8 +124,8 @@ def run(args):
     rid = f"{system}-{arch}"
     run_env = os.environ.copy()
     if system == "linux":
-        # 3.119.1's ARM64 binary imports UUID symbols without loading libuuid.
-        run_env["LD_PRELOAD"] = " ".join(filter(None, ["libuuid.so.1", run_env.get("LD_PRELOAD")]))
+        # 3.119.1's ARM64 binary leaves UUID and FreeType symbols unresolved.
+        run_env["LD_PRELOAD"] = " ".join(filter(None, ["libuuid.so.1", "libfreetype.so.6", run_env.get("LD_PRELOAD")]))
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     write_json(output / "versions.json", versions)
