@@ -38,4 +38,5 @@ echo "Verified: x64 ELF contains no retpoline compiler flags, thunk symbols, or 
 
 dotnet cake native/linux-clang-cross/build.cake --target=libHarfBuzzSharp \
     --arch=x64 --configuration=Release 2>&1 | tee "$results/harfbuzz-build.log"
+cp output/native/linux/x64/libHarfBuzzSharp.so "$results/"
 sha256sum output/native/linux/x64/libHarfBuzzSharp.so > "$results/harfbuzz-sha256.txt"
