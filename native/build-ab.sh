@@ -4,6 +4,8 @@ set -euo pipefail
 # Execute inside the release's official Linux x64 build container, at /work.
 export DOTNET_ROLL_FORWARD=Major
 export GIT_SYNC_DEPS_SKIP_EMSDK=1
+git config --global --add safe.directory /work
+git config --global --add safe.directory /work/externals/skia
 mkdir -p experiment
 dotnet --info > experiment/dotnet.txt
 clang --version > experiment/compiler.txt
