@@ -180,6 +180,14 @@ from local rebuilds in additional inputs. A large repeatable improvement in that
 pair implicates retpoline for this workload; unchanged timings would require
 further investigation. This experiment does not decide the shipping security policy.
 
+The comparison also measures `retpoline-on-colors-only`: the same mitigated native
+library with `--vertex-colors-only`, selecting `SKBlendMode.Dst` instead of
+`Modulate` in `DrawVertices`. Here `Dst` selects the vertex colors, not the canvas
+destination. This avoids multiplying them by an opaque white paint color.
+The runner requires this variant to produce the original path's pixel hash.
+This is a workload-specific experiment, not a general replacement for `Modulate`
+with arbitrary paint colors or textures. The default repro remains unchanged.
+
 ### Controlled result
 
 [The first successful comparison](https://github.com/mattleibow/skiasharp-drawvertices-repro/actions/runs/46499077181)

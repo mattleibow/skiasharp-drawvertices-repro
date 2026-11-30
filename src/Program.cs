@@ -12,6 +12,7 @@ string output = "artifacts/run.json";
 string? expectedArch = null;
 string? nativeLibrary = null;
 bool emptyClip = false;
+bool vertexColorsOnly = false;
 for (int i = 0; i < args.Length; i++)
 {
     string NextValue()
@@ -29,6 +30,7 @@ for (int i = 0; i < args.Length; i++)
         case "--expected-arch": expectedArch = NextValue(); break;
         case "--native-library": nativeLibrary = Path.GetFullPath(NextValue()); break;
         case "--empty-clip": emptyClip = true; break;
+        case "--vertex-colors-only": vertexColorsOnly = true; break;
         default: throw new ArgumentException($"Unknown argument: {args[i]}");
     }
 }
@@ -95,7 +97,7 @@ void Frame()
 {
     canvas.DrawRect(0, 0, W, H, sky);
     using SKVertices v = SKVertices.CreateCopy(SKVertexMode.Triangles, positions, null, colors);
-    canvas.DrawVertices(v, SKBlendMode.Modulate, mesh);
+    canvas.DrawVertices(v, vertexColorsOnly ? SKBlendMode.Dst : SKBlendMode.Modulate, mesh);
     canvas.Flush();
 }
 
@@ -131,6 +133,7 @@ var result = new
 {
     packageVersion,
     mode = emptyClip ? "empty-clip" : "render",
+    vertexBlendMode = vertexColorsOnly ? "Dst" : "Modulate",
     width = W,
     height = H,
     triangles = positions.Length / 3,
